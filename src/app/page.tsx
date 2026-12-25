@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Compass, Eye, FlaskConical, Layers, MessageCircle, Shield } from 'lucide-react';
 import type {
+  AudioRecordingLog,
   BehavioralExperiment,
   ConsentRecord,
   PatternCardWithDetails,
@@ -11,6 +12,7 @@ import type {
 } from '@/types/inward';
 import {
   getAllExperiments,
+  getAudioRecordings,
   getConsent,
   getLatestProfileSnapshot,
   getPatternCardsWithDetails,
@@ -34,22 +36,25 @@ export default function HomePage() {
   const [entries, setEntries] = useState<ReflectionEntry[]>([]);
   const [cards, setCards] = useState<PatternCardWithDetails[]>([]);
   const [experiments, setExperiments] = useState<BehavioralExperiment[]>([]);
+  const [audioLogs, setAudioLogs] = useState<AudioRecordingLog[]>([]);
   const [latestProfile, setLatestProfile] = useState<SelfProfileSnapshot | undefined>(undefined);
   const [prefillExpCard, setPrefillExpCard] = useState<PatternCardWithDetails | null>(null);
 
   const loadAll = useCallback(async () => {
-    const [c, e, p, ex, prof] = await Promise.all([
+    const [c, e, p, ex, prof, audios] = await Promise.all([
       getConsent(),
       getReflectionEntries(),
       getPatternCardsWithDetails(),
       getAllExperiments(),
       getLatestProfileSnapshot(),
+      getAudioRecordings(),
     ]);
     setConsent(c);
     setEntries(e);
     setCards(p);
     setExperiments(ex);
     setLatestProfile(prof);
+    setAudioLogs(audios);
     setReady(true);
   }, []);
 
@@ -123,6 +128,7 @@ export default function HomePage() {
             entries={entries}
             cards={cards}
             experiments={experiments}
+            audioLogs={audioLogs}
             onNavigate={(tab) => setActiveTab(tab)}
           />
         )}

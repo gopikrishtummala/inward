@@ -117,6 +117,34 @@ export interface ConsentRecord {
   primaryArea?: ContextArea;
 }
 
+// 8. Local raw audio + vocal emotional cue log
+export interface VocalCues {
+  duration_seconds: number;
+  active_speech_ratio: number;
+  words_per_minute?: number | null;
+  pace_label: string;
+  long_pause_count: number;
+  longest_pause_seconds: number;
+  energy_level: string;
+  energy_variability: string;
+  pitch_hz_median?: number | null;
+  pitch_variability: string;
+  linguistic_cues: string[];
+  summary_chips: string[];
+  gentle_observation: string;
+  disclaimer: string;
+}
+
+export interface AudioRecordingLog {
+  id: string;
+  createdAt: string;
+  transcript: string;
+  layer?: string;
+  audioBlob: Blob;
+  vocalCues?: VocalCues;
+  detectedEmotions: string[];
+}
+
 export interface AIReflectionRequest {
   mode: AIMode;
   entry: {

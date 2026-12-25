@@ -1,7 +1,9 @@
 'use client';
 
-import { ArrowRight, Compass, Eye, FlaskConical, Layers } from 'lucide-react';
+import { useEffect, useMemo } from 'react';
+import { Activity, ArrowRight, Compass, Eye, FlaskConical, Layers, Mic } from 'lucide-react';
 import type {
+  AudioRecordingLog,
   BehavioralExperiment,
   PatternCardWithDetails,
   ReflectionEntry,
@@ -11,6 +13,7 @@ interface DashboardViewProps {
   entries: ReflectionEntry[];
   cards: PatternCardWithDetails[];
   experiments: BehavioralExperiment[];
+  audioLogs: AudioRecordingLog[];
   onNavigate: (tab: 'talk' | 'observe' | 'patterns' | 'experiments' | 'profile') => void;
 }
 
@@ -18,8 +21,25 @@ export function DashboardView({
   entries,
   cards,
   experiments,
+  audioLogs,
   onNavigate,
 }: DashboardViewProps) {
+  const audioUrls = useMemo(
+    () =>
+      audioLogs.slice(0, 8).map((log) => ({
+        id: log.id,
+        url: URL.createObjectURL(log.audioBlob),
+      })),
+    [audioLogs]
+  );
+
+  useEffect(() => {
+    return () => {
+      audioUrls.forEach((a) => URL.revokeObjectURL(a.url));
+    };
+  }, [audioUrls]);
+
+  const urlMap = useMemo(() => new Map(audioUrls.map((a) => [a.id, a.url])), [audioUrls]);
   const emotionCounts = entries.reduce<Record<string, number>>((acc, entry) => {
     entry.emotions.forEach((em) => {
       acc[em] = (acc[em] || 0) + 1;
@@ -158,6 +178,63 @@ export function DashboardView({
             </ul>
           )}
         </div>
+      </div>
+
+      {/* Saved Raw Audio & Vocal Emotional Cues */}
+      <div className="surface-card rounded-2xl p-5 space-y-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Mic className="h-4 w-4 text-[var(--accent-sage)]" />
+            <h3 className="font-serif-editorial text-xl">
+              Voice &amp; Vocal Cue Log ({audioLogs.length})
+            </h3>
+          </div>
+          <span className="text-[11px] text-[var(--ink-muted)]">Stored locally in IndexedDB</span>
+        </div>
+
+        {audioLogs.length === 0 ? (
+          <p className="text-xs text-[var(--ink-muted)]">
+            Spoken reflections from <strong>1:1 Talk</strong> will appear here with raw audio
+            playback and observable vocal cues.
+          </p>
+        ) : (
+          <div className="space-y-4">
+            {audioLogs.slice(0, 8).map((log) => (
+              <div
+                key={log.id}
+                className="surface-subtle rounded-xl p-4 space-y-2.5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--ink-muted)]">
+                  <span>{new Date(log.createdAt).toLocaleString()}</span>
+                  {log.detectedEmotions.length > 0 && (
+                    <span className="text-[var(--accent-sage)]">
+                      Emotions mentioned: {log.detectedEmotions.join(', ')}
+                    </span>
+                  )}
+                </div>
+                <p className="text-sm leading-relaxed text-[var(--ink-primary)]">
+                  “{log.transcript}”
+                </p>
+                {log.vocalCues && log.vocalCues.summary_chips.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Activity className="h-3.5 w-3.5 text-[var(--accent-sage)]" />
+                    {log.vocalCues.summary_chips.map((chip, i) => (
+                      <span
+                        key={i}
+                        className="rounded-full border border-[var(--border-soft)] bg-[var(--bg-surface)] px-2.5 py-0.5 text-[11px]"
+                      >
+                        {chip}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {urlMap.get(log.id) && (
+                  <audio controls src={urlMap.get(log.id)} className="h-8 w-full max-w-sm" />
+                )}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

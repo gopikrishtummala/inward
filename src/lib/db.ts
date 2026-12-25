@@ -1,5 +1,6 @@
 import Dexie, { type EntityTable } from 'dexie';
 import type {
+  AudioRecordingLog,
   BehavioralExperiment,
   ConsentRecord,
   ContextArea,
@@ -19,6 +20,7 @@ class InwardDatabase extends Dexie {
   behavioral_experiments!: EntityTable<BehavioralExperiment, 'id'>;
   self_profile_snapshots!: EntityTable<SelfProfileSnapshot, 'id'>;
   consent_records!: EntityTable<ConsentRecord, 'id'>;
+  audio_recordings!: EntityTable<AudioRecordingLog, 'id'>;
 
   constructor() {
     super('inward_local_v1');
@@ -30,6 +32,16 @@ class InwardDatabase extends Dexie {
       behavioral_experiments: 'id, patternCardId, status, createdAt',
       self_profile_snapshots: 'id, createdAt',
       consent_records: 'id, consentTimestamp',
+    });
+    this.version(2).stores({
+      reflection_entries: 'id, createdAt, contextArea',
+      pattern_cards: 'id, updatedAt, contextArea',
+      pattern_observations: 'id, patternCardId, createdAt',
+      pattern_hypotheses: 'id, patternCardId, status, updatedAt',
+      behavioral_experiments: 'id, patternCardId, status, createdAt',
+      self_profile_snapshots: 'id, createdAt',
+      consent_records: 'id, consentTimestamp',
+      audio_recordings: 'id, createdAt',
     });
   }
 }
@@ -266,8 +278,24 @@ export async function getLatestProfileSnapshot(): Promise<SelfProfileSnapshot | 
   return list[0];
 }
 
+export async function saveAudioRecording(
+  input: Omit<AudioRecordingLog, 'id' | 'createdAt'>
+): Promise<AudioRecordingLog> {
+  const record: AudioRecordingLog = {
+    ...input,
+    id: createId('audio'),
+    createdAt: new Date().toISOString(),
+  };
+  await db.audio_recordings.add(record);
+  return record;
+}
+
+export async function getAudioRecordings(): Promise<AudioRecordingLog[]> {
+  return db.audio_recordings.orderBy('createdAt').reverse().toArray();
+}
+
 export async function exportAllDataAsJson(): Promise<string> {
-  const [entries, cards, observations, hypotheses, experiments, profiles, consent] =
+  const [entries, cards, observations, hypotheses, experiments, profiles, consent, audioLogs] =
     await Promise.all([
       db.reflection_entries.toArray(),
       db.pattern_cards.toArray(),
@@ -276,13 +304,14 @@ export async function exportAllDataAsJson(): Promise<string> {
       db.behavioral_experiments.toArray(),
       db.self_profile_snapshots.toArray(),
       db.consent_records.toArray(),
+      db.audio_recordings.toArray(),
     ]);
 
   return JSON.stringify(
     {
       exportedAt: new Date().toISOString(),
       app: 'Inward',
-      schemaVersion: 1,
+      schemaVersion: 2,
       consent,
       reflection_entries: entries,
       pattern_cards: cards,
@@ -290,6 +319,15 @@ export async function exportAllDataAsJson(): Promise<string> {
       pattern_hypotheses: hypotheses,
       behavioral_experiments: experiments,
       self_profile_snapshots: profiles,
+      audio_recordings_metadata: audioLogs.map((a) => ({
+        id: a.id,
+        createdAt: a.createdAt,
+        transcript: a.transcript,
+        layer: a.layer,
+        detectedEmotions: a.detectedEmotions,
+        vocalCues: a.vocalCues,
+        audioSizeBytes: a.audioBlob.size,
+      })),
     },
     null,
     2
@@ -369,6 +407,7 @@ export async function deleteAllLocalData(): Promise<void> {
       db.behavioral_experiments,
       db.self_profile_snapshots,
       db.consent_records,
+      db.audio_recordings,
     ],
     async () => {
       await Promise.all([
@@ -379,6 +418,7 @@ export async function deleteAllLocalData(): Promise<void> {
         db.behavioral_experiments.clear(),
         db.self_profile_snapshots.clear(),
         db.consent_records.clear(),
+        db.audio_recordings.clear(),
       ]);
     }
   );

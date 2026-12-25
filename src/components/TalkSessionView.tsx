@@ -22,29 +22,15 @@ import {
   addReflectionEntry,
   createExperiment,
   createPatternCardWithInitialData,
+  saveAudioRecording,
 } from '@/lib/db';
 import { BrowserWavRecorder } from '@/lib/wavRecorder';
+import type { VocalCues } from '@/types/inward';
 import { CrisisBanner } from './CrisisBanner';
-
-export interface VocalCues {
-  duration_seconds: number;
-  active_speech_ratio: number;
-  words_per_minute?: number | null;
-  pace_label: string;
-  long_pause_count: number;
-  longest_pause_seconds: number;
-  energy_level: string;
-  energy_variability: string;
-  pitch_hz_median?: number | null;
-  pitch_variability: string;
-  linguistic_cues: string[];
-  summary_chips: string[];
-  gentle_observation: string;
-  disclaimer: string;
-}
 
 interface TurnWithCues extends ChatTurn {
   vocalCues?: VocalCues;
+  audioUrl?: string;
 }
 
 interface TalkSessionViewProps {
@@ -73,7 +59,7 @@ interface BrowserSpeechRecognition {
   continuous: boolean;
   interimResults: boolean;
   lang: string;
-  onresult: ((event: { results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
+  onresult: ((event: { resultIndex?: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
   onerror: ((event: { error: string }) => void) | null;
   onend: (() => void) | null;
   start: () => void;
@@ -111,6 +97,9 @@ export function TalkSessionView({
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const wavRecorderRef = useRef<BrowserWavRecorder | null>(null);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
+  const manualStopRef = useRef(false);
+  const committedTranscriptRef = useRef('');
+  const latestInterimRef = useRef('');
 
   useEffect(() => {
     const win = window as unknown as {
@@ -162,13 +151,48 @@ export function TalkSessionView({
     }
   };
 
+  const stopListeningSession = useCallback((): { transcript: string; wavBlob: Blob | null } => {
+    manualStopRef.current = true;
+    try {
+      recognitionRef.current?.stop();
+    } catch {
+      // Ignore already-stopped recognition
+    }
+    recognitionRef.current = null;
+    const wavBlob = wavRecorderRef.current?.stop() || null;
+    wavRecorderRef.current = null;
+    setListening(false);
+
+    const combined = `${committedTranscriptRef.current} ${latestInterimRef.current}`
+      .replace(/\s+/g, ' ')
+      .trim();
+    committedTranscriptRef.current = '';
+    latestInterimRef.current = '';
+    setInterimTranscript('');
+
+    if (wavBlob) setPendingAudioBlob(wavBlob);
+    if (combined) {
+      setInput((prev) => (prev ? `${prev} ${combined}`.trim() : combined));
+    }
+    return { transcript: combined, wavBlob };
+  }, []);
+
   const handleSend = useCallback(
     async (rawText?: string) => {
-      const text = (rawText ?? input).trim();
+      let capturedText = rawText ?? input;
+      let audioToAnalyze = pendingAudioBlob;
+
+      // If user hits Send while mic is still live, stop cleanly and include spoken words + WAV
+      if (listening) {
+        const { transcript, wavBlob } = stopListeningSession();
+        capturedText = `${capturedText} ${transcript}`.replace(/\s+/g, ' ').trim();
+        if (wavBlob) audioToAnalyze = wavBlob;
+      }
+
+      const text = capturedText.trim();
       if (!text || sending) return;
 
       stopSpeaking();
-      const audioToAnalyze = pendingAudioBlob;
       setPendingAudioBlob(null);
       setInput('');
       setInterimTranscript('');
@@ -191,11 +215,14 @@ export function TalkSessionView({
         }
       }
 
+      const audioUrl = audioToAnalyze ? URL.createObjectURL(audioToAnalyze) : undefined;
+
       const userTurn: TurnWithCues = {
         role: 'user',
         text,
         timestamp: new Date().toISOString(),
         vocalCues,
+        audioUrl,
       };
       const nextTurns = [...turns, userTurn];
       setTurns(nextTurns);
@@ -223,6 +250,18 @@ export function TalkSessionView({
           data = buildLocalConverseReply(nextTurns);
         }
 
+        // Persist raw audio + vocal emotional cues locally in IndexedDB
+        if (audioToAnalyze) {
+          await saveAudioRecording({
+            transcript: text,
+            layer: currentLayer,
+            audioBlob: audioToAnalyze,
+            vocalCues,
+            detectedEmotions: data.detectedEmotions || [],
+          });
+          onSaved();
+        }
+
         setLastProvider(data.provider);
         setLastModel(data.modelName);
         setCurrentLayer(data.layer);
@@ -246,15 +285,12 @@ export function TalkSessionView({
         setSending(false);
       }
     },
-    [aiOptIn, input, pendingAudioBlob, sending, speakText, turns]
+    [aiOptIn, currentLayer, input, listening, onSaved, pendingAudioBlob, sending, speakText, stopListeningSession, turns]
   );
 
   const toggleListening = async () => {
     if (listening) {
-      recognitionRef.current?.stop();
-      const wavBlob = wavRecorderRef.current?.stop() || null;
-      if (wavBlob) setPendingAudioBlob(wavBlob);
-      setListening(false);
+      stopListeningSession();
       return;
     }
 
@@ -267,6 +303,9 @@ export function TalkSessionView({
 
     stopSpeaking();
     setPendingAudioBlob(null);
+    manualStopRef.current = false;
+    committedTranscriptRef.current = '';
+    latestInterimRef.current = '';
 
     // Start parallel local WAV capture for Python vocal prosody analysis
     try {
@@ -277,47 +316,64 @@ export function TalkSessionView({
       wavRecorderRef.current = null;
     }
 
-    const recognition = new SpeechRec();
-    recognition.continuous = false;
-    recognition.interimResults = true;
-    recognition.lang = 'en-US';
+    const startRecognitionInstance = () => {
+      const recognition = new SpeechRec();
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.lang = 'en-US';
 
-    let finalBuffer = '';
-
-    recognition.onresult = (event) => {
-      let interim = '';
-      for (let i = 0; i < event.results.length; i++) {
-        const res = event.results[i];
-        if (res.isFinal) {
-          finalBuffer += res[0].transcript + ' ';
-        } else {
-          interim += res[0].transcript;
+      recognition.onresult = (event) => {
+        let sessionFinal = '';
+        let sessionInterim = '';
+        const startIdx = event.resultIndex ?? 0;
+        for (let i = startIdx; i < event.results.length; i++) {
+          const res = event.results[i];
+          if (res.isFinal) {
+            sessionFinal += res[0].transcript + ' ';
+          } else {
+            sessionInterim += res[0].transcript;
+          }
         }
-      }
-      setInterimTranscript((finalBuffer + interim).trim());
+        if (sessionFinal.trim()) {
+          committedTranscriptRef.current = `${committedTranscriptRef.current} ${sessionFinal}`
+            .replace(/\s+/g, ' ')
+            .trim();
+        }
+        latestInterimRef.current = sessionInterim.trim();
+        const preview = `${committedTranscriptRef.current} ${latestInterimRef.current}`
+          .replace(/\s+/g, ' ')
+          .trim();
+        setInterimTranscript(preview);
+      };
+
+      recognition.onerror = (event) => {
+        // Ignore benign "no-speech" timeouts so pauses don't kill the mic
+        if (event.error === 'no-speech' && !manualStopRef.current) {
+          return;
+        }
+        if (event.error === 'not-allowed' || event.error === 'audio-capture') {
+          stopListeningSession();
+        }
+      };
+
+      recognition.onend = () => {
+        // Auto-restart after browser silence timeout unless user explicitly stopped
+        if (!manualStopRef.current) {
+          try {
+            startRecognitionInstance();
+          } catch {
+            stopListeningSession();
+          }
+        }
+      };
+
+      recognitionRef.current = recognition;
+      recognition.start();
     };
 
-    recognition.onerror = () => {
-      const wavBlob = wavRecorderRef.current?.stop() || null;
-      if (wavBlob) setPendingAudioBlob(wavBlob);
-      setListening(false);
-    };
-
-    recognition.onend = () => {
-      const wavBlob = wavRecorderRef.current?.stop() || null;
-      if (wavBlob) setPendingAudioBlob(wavBlob);
-      setListening(false);
-      const spoken = finalBuffer.trim();
-      if (spoken) {
-        setInput((prev) => (prev ? `${prev} ${spoken}` : spoken));
-        setInterimTranscript('');
-      }
-    };
-
-    recognitionRef.current = recognition;
     setInterimTranscript('');
     setListening(true);
-    recognition.start();
+    startRecognitionInstance();
   };
 
   const handleDistillAndSave = async () => {
@@ -466,26 +522,33 @@ export function TalkSessionView({
               </div>
             </div>
 
-            {turn.vocalCues && turn.vocalCues.summary_chips.length > 0 && (
+            {(turn.vocalCues || turn.audioUrl) && (
               <div className="flex justify-end">
-                <div className="max-w-[85%] rounded-xl border border-[var(--border-soft)] bg-[var(--bg-subtle)] px-3.5 py-2.5 space-y-1.5">
-                  <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--accent-sage)]">
-                    <Activity className="h-3 w-3" />
-                    Observable vocal cues ({turn.vocalCues.duration_seconds}s)
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {turn.vocalCues.summary_chips.map((chip, cIdx) => (
-                      <span
-                        key={cIdx}
-                        className="rounded-full bg-[var(--bg-surface)] border border-[var(--border-soft)] px-2.5 py-0.5 text-[11px] text-[var(--ink-primary)]"
-                      >
-                        {chip}
-                      </span>
-                    ))}
-                  </div>
-                  <p className="text-[11px] leading-snug text-[var(--ink-secondary)]">
-                    {turn.vocalCues.gentle_observation}
-                  </p>
+                <div className="max-w-[85%] rounded-xl border border-[var(--border-soft)] bg-[var(--bg-subtle)] px-3.5 py-2.5 space-y-2">
+                  {turn.vocalCues && (
+                    <>
+                      <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--accent-sage)]">
+                        <Activity className="h-3 w-3" />
+                        Observable vocal cues ({turn.vocalCues.duration_seconds}s) · Saved locally
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {turn.vocalCues.summary_chips.map((chip, cIdx) => (
+                          <span
+                            key={cIdx}
+                            className="rounded-full bg-[var(--bg-surface)] border border-[var(--border-soft)] px-2.5 py-0.5 text-[11px] text-[var(--ink-primary)]"
+                          >
+                            {chip}
+                          </span>
+                        ))}
+                      </div>
+                      <p className="text-[11px] leading-snug text-[var(--ink-secondary)]">
+                        {turn.vocalCues.gentle_observation}
+                      </p>
+                    </>
+                  )}
+                  {turn.audioUrl && (
+                    <audio controls src={turn.audioUrl} className="h-8 w-full max-w-xs" />
+                  )}
                 </div>
               </div>
             )}
@@ -550,7 +613,7 @@ export function TalkSessionView({
 
           <button
             type="button"
-            disabled={!input.trim() || sending}
+            disabled={(!input.trim() && !interimTranscript.trim()) || sending}
             onClick={() => handleSend()}
             className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--ink-primary)] text-[var(--bg-canvas)] transition hover:opacity-90 disabled:opacity-40"
             title="Send"
