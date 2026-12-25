@@ -1,0 +1,53 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: #faf8f5;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f3efe8;
+  --ink-primary: #1f2421;
+  --ink-secondary: #525954;
+  --ink-muted: #7a807b;
+  --border-soft: #e6dfd4;
+  --accent-sage: #4c6b5b;
+  --accent-sage-soft: #eaf0ec;
+  --accent-terracotta: #a85d44;
+  --accent-terracotta-soft: #f7ece8;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg-canvas: #161917;
+    --bg-surface: #1e221f;
+    --bg-subtle: #262b28;
+    --ink-primary: #eef0ed;
+    --ink-secondary: #b9c0ba;
+    --ink-muted: #8a928c;
+    --border-soft: #313733;
+    --accent-sage: #8ab09c;
+    --accent-sage-soft: #223029;
+    --accent-terracotta: #d98d73;
+    --accent-terracotta-soft: #342520;
+  }
+}
+
+html,
+body {
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-serif-editorial {
+  font-family: "Iowan Old Style", "Palatino Linotype", Georgia, Cambria, "Times New Roman", serif;
+}
+
+.surface-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-soft);
+}
+
+.surface-subtle {
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-soft);
+}
