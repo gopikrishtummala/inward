@@ -35,26 +35,37 @@ Most self-improvement apps optimize external outcomes—streaks, scores, product
 
 ```mermaid
 flowchart LR
-    UI["Browser UI (Next.js + React)<br/>Voice In (Web Speech) · Voice Out (TTS)"] --> IDB["Local IndexedDB (Dexie)<br/>7 Decoupled Tables"]
-    UI --> API["Next.js API Routes<br/>/api/converse · /api/reflect"]
-    SKILL[".agents/skills/inward-coach/<br/>SKILL.md + Inquiry Lenses"] --> API
-    API --> OLLAMA["1. Local Ollama<br/>(127.0.0.1:11434 — 100% On-Device)"]
-    API --> GEMINI["2. Optional Gemini API<br/>(Only if user opts in + key set)"]
-    API --> LOCAL["3. Built-in Local Socratic Coach<br/>(Zero setup, zero cloud)"]
+    UI["Browser UI (Next.js + React)<br/>WAV Audio Capture · Web Speech · TTS"] --> IDB["Local IndexedDB (Dexie)<br/>7 Decoupled Tables"]
+    UI --> PY["Python FastAPI Backend (backend/, :8000)<br/>Vocal Prosody Cues + Socratic Coach"]
+    SKILL[".agents/skills/inward-coach/<br/>SKILL.md + Inquiry Lenses"] --> PY
+    PY --> CUES["Local Acoustic DSP (NumPy)<br/>Pace · Pauses · Pitch · Energy"]
+    PY --> OLLAMA["1. Local Ollama<br/>(127.0.0.1:11434 — 100% On-Device)"]
+    PY --> GEMINI["2. Optional Gemini API<br/>(Only if user opts in + key set)"]
+    PY --> LOCAL["3. Built-in Local Socratic Coach<br/>(Zero setup, zero cloud)"]
 ```
 
 ---
 
 ## Quick Start
 
-### 1. Run 100% Locally (Zero API Keys Required)
+### 1. Run Frontend (100% Local, Zero API Keys Required)
 
 ```bash
 npm install
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). Inward runs immediately using your browser's IndexedDB, local Web Speech API, and the built-in Socratic Coach.
+Open [http://localhost:3000](http://localhost:3000).
+
+### 2. Run Python Backend (Local Vocal Prosody Cues + Unified Coach)
+
+```bash
+cd backend
+uv venv .venv && uv pip install --python .venv/bin/python -r requirements.txt
+.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+When running, the **1:1 Talk** tab captures a real local WAV clip alongside speech-to-text, extracts **observable vocal cues** (speaking pace, hesitation pauses, vocal energy, pitch variability, and linguistic framing), displays them beneath your spoken turn, and shares them gently with the Socratic coach.
 
 ### 2. Optional: Full On-Device LLM via Ollama (100% Private)
 

@@ -11,6 +11,7 @@ import {
 import { detectCrisisSignals } from '@/lib/safety';
 
 const OLLAMA_URL = process.env.OLLAMA_BASE_URL || 'http://127.0.0.1:11434';
+const PYTHON_BACKEND_URL = process.env.PYTHON_BACKEND_URL || 'http://127.0.0.1:8000';
 
 const CONVERSE_CONTRACT = `
 CONVERSATIONAL 1:1 MODE ("Peeling the Onion"):
@@ -49,9 +50,29 @@ async function detectOllamaModel(): Promise<string | null> {
 }
 
 export async function GET() {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 1200);
+    const pyRes = await fetch(`${PYTHON_BACKEND_URL}/health`, { signal: controller.signal });
+    clearTimeout(timer);
+    if (pyRes.ok) {
+      const pyData = await pyRes.json();
+      return NextResponse.json({
+        pythonBackendAvailable: true,
+        ollamaAvailable: Boolean(pyData.ollamaAvailable),
+        ollamaModel: pyData.ollamaModel || null,
+        geminiConfigured: Boolean(pyData.geminiConfigured),
+        activeDefault: pyData.ollamaAvailable ? 'ollama' : 'local',
+      });
+    }
+  } catch {
+    // Python backend offline — report Next.js local status
+  }
+
   const ollamaModel = await detectOllamaModel();
   const hasGemini = Boolean(process.env.GEMINI_API_KEY);
   return NextResponse.json({
+    pythonBackendAvailable: false,
     ollamaAvailable: Boolean(ollamaModel),
     ollamaModel,
     geminiConfigured: hasGemini,
@@ -65,6 +86,7 @@ export async function POST(request: Request) {
       turns: ChatTurn[];
       preferEngine?: 'auto' | 'ollama' | 'gemini' | 'local';
       allowCloudAi?: boolean;
+      vocalCues?: unknown;
     };
 
     const turns = Array.isArray(body?.turns) ? body.turns : [];
@@ -72,6 +94,24 @@ export async function POST(request: Request) {
     const latest = userTurns[userTurns.length - 1]?.text || '';
     if (!latest.trim()) {
       return NextResponse.json({ error: 'Empty message' }, { status: 400 });
+    }
+
+    // Proxy to Python FastAPI backend when running (supports vocal cues + Ollama + skill)
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 20000);
+      const pyRes = await fetch(`${PYTHON_BACKEND_URL}/api/converse`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (pyRes.ok) {
+        return NextResponse.json(await pyRes.json());
+      }
+    } catch {
+      // Fall back cleanly to built-in Next.js route
     }
 
     if (detectCrisisSignals(latest)) {

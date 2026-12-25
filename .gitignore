@@ -4,6 +4,10 @@ out
 build
 coverage
 .vercel
+backend/.venv
+.venv
+__pycache__
+*.pyc
 .env
 .env.local
 .env.*.local

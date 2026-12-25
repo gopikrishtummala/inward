@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Activity,
   Check,
   Mic,
   MicOff,
@@ -22,7 +23,29 @@ import {
   createExperiment,
   createPatternCardWithInitialData,
 } from '@/lib/db';
+import { BrowserWavRecorder } from '@/lib/wavRecorder';
 import { CrisisBanner } from './CrisisBanner';
+
+export interface VocalCues {
+  duration_seconds: number;
+  active_speech_ratio: number;
+  words_per_minute?: number | null;
+  pace_label: string;
+  long_pause_count: number;
+  longest_pause_seconds: number;
+  energy_level: string;
+  energy_variability: string;
+  pitch_hz_median?: number | null;
+  pitch_variability: string;
+  linguistic_cues: string[];
+  summary_chips: string[];
+  gentle_observation: string;
+  disclaimer: string;
+}
+
+interface TurnWithCues extends ChatTurn {
+  vocalCues?: VocalCues;
+}
 
 interface TalkSessionViewProps {
   aiOptIn: boolean;
@@ -39,7 +62,7 @@ const ONION_LAYERS: Array<{ key: OnionLayer; label: string }> = [
   { key: 'choice', label: '6. Choice' },
 ];
 
-const INITIAL_TURN: ChatTurn = {
+const INITIAL_TURN: TurnWithCues = {
   role: 'coach',
   text: 'Take a breath and tell me about a recent moment that stayed with you — something where you reacted strongly, felt stuck, or did something on autopilot. Just speak or type freely.',
   timestamp: new Date().toISOString(),
@@ -62,7 +85,7 @@ export function TalkSessionView({
   onSaved,
   onGoToPatterns,
 }: TalkSessionViewProps) {
-  const [turns, setTurns] = useState<ChatTurn[]>([INITIAL_TURN]);
+  const [turns, setTurns] = useState<TurnWithCues[]>([INITIAL_TURN]);
   const [currentLayer, setCurrentLayer] = useState<OnionLayer>('moment');
   const [input, setInput] = useState('');
   const [interimTranscript, setInterimTranscript] = useState('');
@@ -72,6 +95,7 @@ export function TalkSessionView({
   const [sending, setSending] = useState(false);
 
   const [engineInfo, setEngineInfo] = useState<{
+    pythonBackendAvailable?: boolean;
     ollamaAvailable: boolean;
     ollamaModel: string | null;
     geminiConfigured: boolean;
@@ -82,8 +106,10 @@ export function TalkSessionView({
     useState<ConverseResponse['distillation']>(undefined);
   const [safetyAlert, setSafetyAlert] = useState<string | null>(null);
   const [distillSaved, setDistillSaved] = useState(false);
+  const [pendingAudioBlob, setPendingAudioBlob] = useState<Blob | null>(null);
 
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
+  const wavRecorderRef = useRef<BrowserWavRecorder | null>(null);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -142,17 +168,37 @@ export function TalkSessionView({
       if (!text || sending) return;
 
       stopSpeaking();
-      const userTurn: ChatTurn = {
-        role: 'user',
-        text,
-        timestamp: new Date().toISOString(),
-      };
-      const nextTurns = [...turns, userTurn];
-      setTurns(nextTurns);
+      const audioToAnalyze = pendingAudioBlob;
+      setPendingAudioBlob(null);
       setInput('');
       setInterimTranscript('');
       setSending(true);
       setDistillSaved(false);
+
+      // 1. If we captured a real WAV audio clip, analyze vocal prosody cues on the Python backend
+      let vocalCues: VocalCues | undefined;
+      if (audioToAnalyze) {
+        try {
+          const fd = new FormData();
+          fd.append('audio', audioToAnalyze, 'utterance.wav');
+          fd.append('transcript', text);
+          const cueRes = await fetch('/api/analyze-voice', { method: 'POST', body: fd });
+          if (cueRes.ok) {
+            vocalCues = (await cueRes.json()) as VocalCues;
+          }
+        } catch {
+          // Graceful fallback if Python backend is offline
+        }
+      }
+
+      const userTurn: TurnWithCues = {
+        role: 'user',
+        text,
+        timestamp: new Date().toISOString(),
+        vocalCues,
+      };
+      const nextTurns = [...turns, userTurn];
+      setTurns(nextTurns);
 
       try {
         let data: ConverseResponse;
@@ -161,9 +207,15 @@ export function TalkSessionView({
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              turns: nextTurns,
+              turns: nextTurns.map(({ role, text: t, timestamp, layer }) => ({
+                role,
+                text: t,
+                timestamp,
+                layer,
+              })),
               preferEngine: 'auto',
               allowCloudAi: aiOptIn,
+              vocalCues,
             }),
           });
           data = res.ok ? await res.json() : buildLocalConverseReply(nextTurns);
@@ -182,7 +234,7 @@ export function TalkSessionView({
           setSafetyAlert(null);
         }
 
-        const coachTurn: ChatTurn = {
+        const coachTurn: TurnWithCues = {
           role: 'coach',
           text: data.reply,
           timestamp: new Date().toISOString(),
@@ -194,12 +246,14 @@ export function TalkSessionView({
         setSending(false);
       }
     },
-    [aiOptIn, input, sending, speakText, turns]
+    [aiOptIn, input, pendingAudioBlob, sending, speakText, turns]
   );
 
-  const toggleListening = () => {
+  const toggleListening = async () => {
     if (listening) {
       recognitionRef.current?.stop();
+      const wavBlob = wavRecorderRef.current?.stop() || null;
+      if (wavBlob) setPendingAudioBlob(wavBlob);
       setListening(false);
       return;
     }
@@ -212,6 +266,17 @@ export function TalkSessionView({
     if (!SpeechRec) return;
 
     stopSpeaking();
+    setPendingAudioBlob(null);
+
+    // Start parallel local WAV capture for Python vocal prosody analysis
+    try {
+      const recorder = new BrowserWavRecorder();
+      await recorder.start();
+      wavRecorderRef.current = recorder;
+    } catch {
+      wavRecorderRef.current = null;
+    }
+
     const recognition = new SpeechRec();
     recognition.continuous = false;
     recognition.interimResults = true;
@@ -233,10 +298,14 @@ export function TalkSessionView({
     };
 
     recognition.onerror = () => {
+      const wavBlob = wavRecorderRef.current?.stop() || null;
+      if (wavBlob) setPendingAudioBlob(wavBlob);
       setListening(false);
     };
 
     recognition.onend = () => {
+      const wavBlob = wavRecorderRef.current?.stop() || null;
+      if (wavBlob) setPendingAudioBlob(wavBlob);
       setListening(false);
       const spoken = finalBuffer.trim();
       if (spoken) {
@@ -297,6 +366,7 @@ export function TalkSessionView({
     setLatestDistillation(undefined);
     setDistillSaved(false);
     setSafetyAlert(null);
+    setPendingAudioBlob(null);
     setInput('');
     setInterimTranscript('');
   };
@@ -317,10 +387,16 @@ export function TalkSessionView({
             <span className="rounded-full bg-[var(--accent-sage-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent-sage)]">
               {engineBadge}
             </span>
+            {engineInfo?.pythonBackendAvailable && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-soft)] bg-[var(--bg-surface)] px-2.5 py-0.5 text-[11px] text-[var(--ink-secondary)]">
+                <Activity className="h-3 w-3 text-[var(--accent-sage)]" />
+                Python vocal cues active
+              </span>
+            )}
           </div>
           <p className="text-sm text-[var(--ink-secondary)]">
-            Speak or type naturally. Inward will ask one gentle question at a time to peel back the
-            layers.
+            Speak or type naturally. Inward asks one gentle question at a time — and when you speak,
+            surfaces observable vocal cues (pace, pauses, energy, pitch).
           </p>
         </div>
 
@@ -377,19 +453,42 @@ export function TalkSessionView({
       {/* Conversation Transcript */}
       <div className="surface-card rounded-2xl p-5 space-y-4 min-h-[340px] max-h-[500px] overflow-y-auto">
         {turns.map((turn, idx) => (
-          <div
-            key={idx}
-            className={`flex ${turn.role === 'user' ? 'justify-end' : 'justify-start'}`}
-          >
-            <div
-              className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
-                turn.role === 'user'
-                  ? 'bg-[var(--ink-primary)] text-[var(--bg-canvas)]'
-                  : 'surface-subtle text-[var(--ink-primary)]'
-              }`}
-            >
-              <p>{turn.text}</p>
+          <div key={idx} className="space-y-1.5">
+            <div className={`flex ${turn.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+              <div
+                className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+                  turn.role === 'user'
+                    ? 'bg-[var(--ink-primary)] text-[var(--bg-canvas)]'
+                    : 'surface-subtle text-[var(--ink-primary)]'
+                }`}
+              >
+                <p>{turn.text}</p>
+              </div>
             </div>
+
+            {turn.vocalCues && turn.vocalCues.summary_chips.length > 0 && (
+              <div className="flex justify-end">
+                <div className="max-w-[85%] rounded-xl border border-[var(--border-soft)] bg-[var(--bg-subtle)] px-3.5 py-2.5 space-y-1.5">
+                  <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--accent-sage)]">
+                    <Activity className="h-3 w-3" />
+                    Observable vocal cues ({turn.vocalCues.duration_seconds}s)
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {turn.vocalCues.summary_chips.map((chip, cIdx) => (
+                      <span
+                        key={cIdx}
+                        className="rounded-full bg-[var(--bg-surface)] border border-[var(--border-soft)] px-2.5 py-0.5 text-[11px] text-[var(--ink-primary)]"
+                      >
+                        {chip}
+                      </span>
+                    ))}
+                  </div>
+                  <p className="text-[11px] leading-snug text-[var(--ink-secondary)]">
+                    {turn.vocalCues.gentle_observation}
+                  </p>
+                </div>
+              </div>
+            )}
           </div>
         ))}
 
@@ -441,9 +540,9 @@ export function TalkSessionView({
             }}
             placeholder={
               listening
-                ? 'Listening… speak freely, then tap Send or edit below'
+                ? 'Listening & capturing vocal cues… speak freely, then tap Send'
                 : speechSupported
-                ? 'Tap the microphone to speak, or type here… (Enter to send)'
+                ? 'Tap the microphone to speak (captures vocal cues locally), or type here…'
                 : 'Type your response here… (Enter to send)'
             }
             className="flex-1 resize-none rounded-xl border border-[var(--border-soft)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm outline-none focus:border-[var(--accent-sage)]"
@@ -462,9 +561,11 @@ export function TalkSessionView({
 
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
           <span>
-            {speechSupported
-              ? 'Voice runs directly via your browser speech engine. Nothing is recorded or uploaded.'
-              : 'Type your responses — voice input works best in Chrome, Edge, or Safari.'}
+            {pendingAudioBlob
+              ? 'Audio clip ready — vocal cues will be analyzed locally when you send.'
+              : engineInfo?.pythonBackendAvailable
+              ? 'Voice & vocal prosody cues stay 100% local on your machine.'
+              : 'Voice runs locally in your browser. Start backend/ for acoustic vocal cue analysis.'}
           </span>
 
           {latestDistillation && !safetyAlert && (
