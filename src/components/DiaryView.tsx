@@ -5,6 +5,7 @@ import { BookOpen, Check, Sparkles, Trash2 } from 'lucide-react';
 import { EMOTION_OPTIONS, type DiaryEntry } from '@/types/inward';
 import { addDiaryEntry, deleteDiaryEntry, updateDiaryEntry } from '@/lib/db';
 import { buildLocalConverseReply } from '@/lib/localConverse';
+import { VoiceDictationButton } from './VoiceDictationButton';
 
 interface DiaryViewProps {
   entries: DiaryEntry[];
@@ -132,9 +133,16 @@ export function DiaryView({ entries, aiOptIn, onChanged }: DiaryViewProps) {
       {/* Simple 3-Part Daily Log Card */}
       <div className="surface-card rounded-2xl p-6 space-y-5">
         <div className="space-y-1.5">
-          <label className="block text-sm font-medium text-[var(--ink-primary)]">
-            What did I do today?
-          </label>
+          <div className="flex items-center justify-between gap-2">
+            <label className="block text-sm font-medium text-[var(--ink-primary)]">
+              What did I do today?
+            </label>
+            <VoiceDictationButton
+              onTranscript={(text) =>
+                setWhatIDid((prev) => (prev ? `${prev} ${text}`.trim() : text))
+              }
+            />
+          </div>
           <textarea
             rows={3}
             value={whatIDid}
@@ -145,9 +153,16 @@ export function DiaryView({ entries, aiOptIn, onChanged }: DiaryViewProps) {
         </div>
 
         <div className="space-y-1.5">
-          <label className="block text-sm font-medium text-[var(--ink-primary)]">
-            What did I learn or notice?
-          </label>
+          <div className="flex items-center justify-between gap-2">
+            <label className="block text-sm font-medium text-[var(--ink-primary)]">
+              What did I learn or notice?
+            </label>
+            <VoiceDictationButton
+              onTranscript={(text) =>
+                setWhatILearned((prev) => (prev ? `${prev} ${text}`.trim() : text))
+              }
+            />
+          </div>
           <textarea
             rows={2}
             value={whatILearned}
@@ -159,9 +174,16 @@ export function DiaryView({ entries, aiOptIn, onChanged }: DiaryViewProps) {
 
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="text-sm font-medium text-[var(--ink-primary)]">
-              How did I feel?
-            </label>
+            <div className="flex items-center gap-2">
+              <label className="text-sm font-medium text-[var(--ink-primary)]">
+                How did I feel?
+              </label>
+              <VoiceDictationButton
+                onTranscript={(text) =>
+                  setHowIFeltNote((prev) => (prev ? `${prev} ${text}`.trim() : text))
+                }
+              />
+            </div>
             <div className="flex items-center gap-1.5 text-xs text-[var(--ink-secondary)]">
               <span>Intensity:</span>
               {([1, 2, 3, 4, 5] as const).map((lvl) => (
