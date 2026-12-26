@@ -166,6 +166,27 @@ export interface DiaryEntry {
   followUpAnswer?: string;
 }
 
+export interface CircleCheckin {
+  id: string;
+  createdAt: string;
+  circleKey: 'work' | 'partner_kids' | 'parents_siblings' | 'food_weight' | 'solitude';
+  answers: Record<string, number>;
+  dominantTheme: string;
+  reflection: string;
+}
+
+export interface CircleObservationLog {
+  id: string;
+  createdAt: string;
+  circleKey: 'work' | 'partner_kids' | 'parents_siblings' | 'food_weight' | 'solitude';
+  trigger: string;
+  thought: string;
+  emotion: string;
+  reaction: string;
+  outcomeType: 'solved' | 'temporary_relief' | 'mixed';
+  outcomeNote?: string;
+}
+
 export const DIARY_PROMPT_THEMES: Array<{
   key: DiaryPromptTheme;
   label: string;

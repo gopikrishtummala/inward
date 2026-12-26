@@ -1,10 +1,21 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { BookOpen, Compass, Eye, FlaskConical, Layers, MessageCircle, Shield } from 'lucide-react';
+import {
+  BookOpen,
+  CircleDot,
+  Compass,
+  Eye,
+  FlaskConical,
+  Layers,
+  MessageCircle,
+  Shield,
+} from 'lucide-react';
 import type {
   AudioRecordingLog,
   BehavioralExperiment,
+  CircleCheckin,
+  CircleObservationLog,
   ConsentRecord,
   DiaryEntry,
   PatternCardWithDetails,
@@ -14,6 +25,8 @@ import type {
 import {
   getAllExperiments,
   getAudioRecordings,
+  getCircleCheckins,
+  getCircleLogs,
   getConsent,
   getDiaryEntries,
   getLatestProfileSnapshot,
@@ -24,12 +37,21 @@ import { OnboardingFlow } from '@/components/OnboardingFlow';
 import { DashboardView } from '@/components/DashboardView';
 import { TalkSessionView } from '@/components/TalkSessionView';
 import { DiaryView } from '@/components/DiaryView';
+import { LifeCirclesView } from '@/components/LifeCirclesView';
 import { ObserveForm } from '@/components/ObserveForm';
 import { PatternCardsView } from '@/components/PatternCardsView';
 import { ExperimentsView } from '@/components/ExperimentsView';
 import { ProfileAndPrivacyView } from '@/components/ProfileAndPrivacyView';
 
-type TabKey = 'talk' | 'diary' | 'dashboard' | 'observe' | 'patterns' | 'experiments' | 'profile';
+type TabKey =
+  | 'talk'
+  | 'circles'
+  | 'diary'
+  | 'dashboard'
+  | 'observe'
+  | 'patterns'
+  | 'experiments'
+  | 'profile';
 
 export default function HomePage() {
   const [ready, setReady] = useState(false);
@@ -41,11 +63,13 @@ export default function HomePage() {
   const [experiments, setExperiments] = useState<BehavioralExperiment[]>([]);
   const [audioLogs, setAudioLogs] = useState<AudioRecordingLog[]>([]);
   const [diaryEntries, setDiaryEntries] = useState<DiaryEntry[]>([]);
+  const [circleCheckins, setCircleCheckins] = useState<CircleCheckin[]>([]);
+  const [circleLogs, setCircleLogs] = useState<CircleObservationLog[]>([]);
   const [latestProfile, setLatestProfile] = useState<SelfProfileSnapshot | undefined>(undefined);
   const [prefillExpCard, setPrefillExpCard] = useState<PatternCardWithDetails | null>(null);
 
   const loadAll = useCallback(async () => {
-    const [c, e, p, ex, prof, audios, diary] = await Promise.all([
+    const [c, e, p, ex, prof, audios, diary, cCheckins, cLogs] = await Promise.all([
       getConsent(),
       getReflectionEntries(),
       getPatternCardsWithDetails(),
@@ -53,6 +77,8 @@ export default function HomePage() {
       getLatestProfileSnapshot(),
       getAudioRecordings(),
       getDiaryEntries(),
+      getCircleCheckins(),
+      getCircleLogs(),
     ]);
     setConsent(c);
     setEntries(e);
@@ -61,6 +87,8 @@ export default function HomePage() {
     setLatestProfile(prof);
     setAudioLogs(audios);
     setDiaryEntries(diary);
+    setCircleCheckins(cCheckins);
+    setCircleLogs(cLogs);
     setReady(true);
   }, []);
 
@@ -82,6 +110,7 @@ export default function HomePage() {
 
   const navItems: Array<{ key: TabKey; label: string; icon: React.ReactNode }> = [
     { key: 'talk', label: '1:1 Talk', icon: <MessageCircle className="h-4 w-4" /> },
+    { key: 'circles', label: 'Life Circles', icon: <CircleDot className="h-4 w-4" /> },
     { key: 'diary', label: 'Diary', icon: <BookOpen className="h-4 w-4" /> },
     { key: 'dashboard', label: 'Overview', icon: <Compass className="h-4 w-4" /> },
     { key: 'observe', label: 'Quick Log', icon: <Eye className="h-4 w-4" /> },
@@ -126,6 +155,15 @@ export default function HomePage() {
           <TalkSessionView
             aiOptIn={consent.aiReflectionOptIn}
             onSaved={loadAll}
+            onGoToPatterns={() => setActiveTab('patterns')}
+          />
+        )}
+
+        {activeTab === 'circles' && (
+          <LifeCirclesView
+            checkins={circleCheckins}
+            logs={circleLogs}
+            onChanged={loadAll}
             onGoToPatterns={() => setActiveTab('patterns')}
           />
         )}

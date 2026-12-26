@@ -2,6 +2,8 @@ import Dexie, { type EntityTable } from 'dexie';
 import type {
   AudioRecordingLog,
   BehavioralExperiment,
+  CircleCheckin,
+  CircleObservationLog,
   ConsentRecord,
   ContextArea,
   DiaryEntry,
@@ -23,6 +25,8 @@ class InwardDatabase extends Dexie {
   consent_records!: EntityTable<ConsentRecord, 'id'>;
   audio_recordings!: EntityTable<AudioRecordingLog, 'id'>;
   diary_entries!: EntityTable<DiaryEntry, 'id'>;
+  circle_checkins!: EntityTable<CircleCheckin, 'id'>;
+  circle_logs!: EntityTable<CircleObservationLog, 'id'>;
 
   constructor() {
     super('inward_local_v1');
@@ -55,6 +59,19 @@ class InwardDatabase extends Dexie {
       consent_records: 'id, consentTimestamp',
       audio_recordings: 'id, createdAt',
       diary_entries: 'id, createdAt, promptTheme',
+    });
+    this.version(4).stores({
+      reflection_entries: 'id, createdAt, contextArea',
+      pattern_cards: 'id, updatedAt, contextArea',
+      pattern_observations: 'id, patternCardId, createdAt',
+      pattern_hypotheses: 'id, patternCardId, status, updatedAt',
+      behavioral_experiments: 'id, patternCardId, status, createdAt',
+      self_profile_snapshots: 'id, createdAt',
+      consent_records: 'id, consentTimestamp',
+      audio_recordings: 'id, createdAt',
+      diary_entries: 'id, createdAt, promptTheme',
+      circle_checkins: 'id, createdAt, circleKey',
+      circle_logs: 'id, createdAt, circleKey',
     });
   }
 }
@@ -334,6 +351,38 @@ export async function deleteDiaryEntry(id: string): Promise<void> {
   await db.diary_entries.delete(id);
 }
 
+export async function saveCircleCheckin(
+  input: Omit<CircleCheckin, 'id' | 'createdAt'>
+): Promise<CircleCheckin> {
+  const record: CircleCheckin = {
+    ...input,
+    id: createId('ccheck'),
+    createdAt: new Date().toISOString(),
+  };
+  await db.circle_checkins.add(record);
+  return record;
+}
+
+export async function getCircleCheckins(): Promise<CircleCheckin[]> {
+  return db.circle_checkins.orderBy('createdAt').reverse().toArray();
+}
+
+export async function addCircleLog(
+  input: Omit<CircleObservationLog, 'id' | 'createdAt'>
+): Promise<CircleObservationLog> {
+  const record: CircleObservationLog = {
+    ...input,
+    id: createId('clog'),
+    createdAt: new Date().toISOString(),
+  };
+  await db.circle_logs.add(record);
+  return record;
+}
+
+export async function getCircleLogs(): Promise<CircleObservationLog[]> {
+  return db.circle_logs.orderBy('createdAt').reverse().toArray();
+}
+
 export async function exportAllDataAsJson(): Promise<string> {
   const [entries, cards, observations, hypotheses, experiments, profiles, consent, audioLogs, diary] =
     await Promise.all([
@@ -451,6 +500,8 @@ export async function deleteAllLocalData(): Promise<void> {
       db.consent_records,
       db.audio_recordings,
       db.diary_entries,
+      db.circle_checkins,
+      db.circle_logs,
     ],
     async () => {
       await Promise.all([
@@ -463,6 +514,8 @@ export async function deleteAllLocalData(): Promise<void> {
         db.consent_records.clear(),
         db.audio_recordings.clear(),
         db.diary_entries.clear(),
+        db.circle_checkins.clear(),
+        db.circle_logs.clear(),
       ]);
     }
   );
