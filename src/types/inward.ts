@@ -145,6 +145,101 @@ export interface AudioRecordingLog {
   detectedEmotions: string[];
 }
 
+export type DiaryPromptTheme =
+  | 'feelings'
+  | 'triggers'
+  | 'conditioning'
+  | 'guilt_shame'
+  | 'solitude'
+  | 'values';
+
+export interface DiaryEntry {
+  id: string;
+  createdAt: string;
+  promptTheme: DiaryPromptTheme;
+  promptText: string;
+  feelings: string[];
+  intensity: 1 | 2 | 3 | 4 | 5;
+  bodyCue?: string;
+  content: string;
+  followUpQuestion?: string;
+  followUpAnswer?: string;
+}
+
+export const DIARY_PROMPT_THEMES: Array<{
+  key: DiaryPromptTheme;
+  label: string;
+  subtitle: string;
+  prompts: string[];
+}> = [
+  {
+    key: 'feelings',
+    label: 'Feelings & Body',
+    subtitle: 'Notice what is actually arising before rushing to fix or label it.',
+    prompts: [
+      'What emotion has been sitting quietly in the background today that I have been trying not to look at?',
+      'If I stop calling it "stress" or "bad," what are the 2–3 more exact feelings underneath right now?',
+      'Where in my body am I holding tension today, and what happens when I stay with that sensation for 30 seconds without escaping it?',
+      'What feeling showed up today that I immediately tried to numb, distract from, or explain away?',
+    ],
+  },
+  {
+    key: 'triggers',
+    label: 'Triggers & Protection',
+    subtitle: 'Meet defensive, avoidant, or people-pleasing reactions with curiosity.',
+    prompts: [
+      'What small moment today triggered a bigger reaction than the facts alone seemed to warrant?',
+      'When I pulled back, defended myself, or stayed quiet recently — what was that habit trying to protect me from?',
+      'What did I avoid saying or doing today out of fear of disapproval, conflict, or looking incompetent?',
+      'What story did my mind invent today that I treated as an absolute fact rather than just a thought?',
+    ],
+  },
+  {
+    key: 'conditioning',
+    label: 'Possible Origins',
+    subtitle: 'Explore learned rules and echoes gently, without forcing blame.',
+    prompts: [
+      'What unwritten rule about love, respect, or success am I still living by that I never consciously chose?',
+      'When I feel unappreciated or overlooked, does it feel purely about today — or does it echo an older expectation?',
+      'How were mistakes, disagreement, or sadness handled in the environments I grew up in, and do I see any trace of that in how I treat myself now?',
+      'Finish this sentence honestly without overthinking: "To feel safe and accepted, I feel like I must always..."',
+    ],
+  },
+  {
+    key: 'guilt_shame',
+    label: 'Guilt vs. Shame',
+    subtitle: 'Separate "I did something wrong" from "Something is wrong with me."',
+    prompts: [
+      'Am I carrying something right now as shame ("I am flawed") that would be healthier as constructive guilt ("I made a mistake I can repair")?',
+      'What mistake am I still punishing myself for — and has the self-punishment actually repaired anything?',
+      'If a close friend made the exact mistake I am judging myself for, what would I honestly say to them?',
+      'What is one concrete, grounded repair or boundary adjustment I can make instead of replaying regret?',
+    ],
+  },
+  {
+    key: 'solitude',
+    label: 'Solitude & Autonomy',
+    subtitle: 'Notice your relationship with stillness, boredom, and external validation.',
+    prompts: [
+      'If I removed my job title, achievements, phone, and constant stimulation for a full day, what would feel uncomfortable about sitting with myself?',
+      'What pleasure or habit (scrolling, coffee, shopping, checking messages) did I reach for today — was it conscious enjoyment or an escape from discomfort?',
+      'Where did I look for external validation today, and what was I hoping that approval would quiet inside me?',
+      'When boredom or uncertainty appeared today, how long could I sit with it before reaching for relief?',
+    ],
+  },
+  {
+    key: 'values',
+    label: 'Values & Coherence',
+    subtitle: 'Check alignment between what you believe and how you actually act.',
+    prompts: [
+      'Where did my actions and my genuine values drift apart this week, and what pressure pulled them apart?',
+      'What is one honest boundary I need to set — not out of anger, just out of clarity?',
+      'Looking at a pattern I keep repeating: what would it feel like to observe it as "a habit arising" rather than "who I am"?',
+      'What is one small, low-stakes experiment I could try tomorrow to give myself a little more choice in a familiar trigger?',
+    ],
+  },
+];
+
 export interface AIReflectionRequest {
   mode: AIMode;
   entry: {

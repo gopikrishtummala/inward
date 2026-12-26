@@ -4,6 +4,7 @@ import type {
   BehavioralExperiment,
   ConsentRecord,
   ContextArea,
+  DiaryEntry,
   PatternCard,
   PatternCardWithDetails,
   PatternHypothesis,
@@ -21,6 +22,7 @@ class InwardDatabase extends Dexie {
   self_profile_snapshots!: EntityTable<SelfProfileSnapshot, 'id'>;
   consent_records!: EntityTable<ConsentRecord, 'id'>;
   audio_recordings!: EntityTable<AudioRecordingLog, 'id'>;
+  diary_entries!: EntityTable<DiaryEntry, 'id'>;
 
   constructor() {
     super('inward_local_v1');
@@ -42,6 +44,17 @@ class InwardDatabase extends Dexie {
       self_profile_snapshots: 'id, createdAt',
       consent_records: 'id, consentTimestamp',
       audio_recordings: 'id, createdAt',
+    });
+    this.version(3).stores({
+      reflection_entries: 'id, createdAt, contextArea',
+      pattern_cards: 'id, updatedAt, contextArea',
+      pattern_observations: 'id, patternCardId, createdAt',
+      pattern_hypotheses: 'id, patternCardId, status, updatedAt',
+      behavioral_experiments: 'id, patternCardId, status, createdAt',
+      self_profile_snapshots: 'id, createdAt',
+      consent_records: 'id, consentTimestamp',
+      audio_recordings: 'id, createdAt',
+      diary_entries: 'id, createdAt, promptTheme',
     });
   }
 }
@@ -294,8 +307,35 @@ export async function getAudioRecordings(): Promise<AudioRecordingLog[]> {
   return db.audio_recordings.orderBy('createdAt').reverse().toArray();
 }
 
+export async function addDiaryEntry(
+  input: Omit<DiaryEntry, 'id' | 'createdAt'>
+): Promise<DiaryEntry> {
+  const entry: DiaryEntry = {
+    ...input,
+    id: createId('diary'),
+    createdAt: new Date().toISOString(),
+  };
+  await db.diary_entries.add(entry);
+  return entry;
+}
+
+export async function updateDiaryEntry(
+  id: string,
+  updates: Partial<Pick<DiaryEntry, 'followUpQuestion' | 'followUpAnswer' | 'content'>>
+): Promise<void> {
+  await db.diary_entries.update(id, updates);
+}
+
+export async function getDiaryEntries(): Promise<DiaryEntry[]> {
+  return db.diary_entries.orderBy('createdAt').reverse().toArray();
+}
+
+export async function deleteDiaryEntry(id: string): Promise<void> {
+  await db.diary_entries.delete(id);
+}
+
 export async function exportAllDataAsJson(): Promise<string> {
-  const [entries, cards, observations, hypotheses, experiments, profiles, consent, audioLogs] =
+  const [entries, cards, observations, hypotheses, experiments, profiles, consent, audioLogs, diary] =
     await Promise.all([
       db.reflection_entries.toArray(),
       db.pattern_cards.toArray(),
@@ -305,15 +345,17 @@ export async function exportAllDataAsJson(): Promise<string> {
       db.self_profile_snapshots.toArray(),
       db.consent_records.toArray(),
       db.audio_recordings.toArray(),
+      db.diary_entries.toArray(),
     ]);
 
   return JSON.stringify(
     {
       exportedAt: new Date().toISOString(),
       app: 'Inward',
-      schemaVersion: 2,
+      schemaVersion: 3,
       consent,
       reflection_entries: entries,
+      diary_entries: diary,
       pattern_cards: cards,
       pattern_observations: observations,
       pattern_hypotheses: hypotheses,
@@ -408,6 +450,7 @@ export async function deleteAllLocalData(): Promise<void> {
       db.self_profile_snapshots,
       db.consent_records,
       db.audio_recordings,
+      db.diary_entries,
     ],
     async () => {
       await Promise.all([
@@ -419,6 +462,7 @@ export async function deleteAllLocalData(): Promise<void> {
         db.self_profile_snapshots.clear(),
         db.consent_records.clear(),
         db.audio_recordings.clear(),
+        db.diary_entries.clear(),
       ]);
     }
   );

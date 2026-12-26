@@ -1,11 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Compass, Eye, FlaskConical, Layers, MessageCircle, Shield } from 'lucide-react';
+import { BookOpen, Compass, Eye, FlaskConical, Layers, MessageCircle, Shield } from 'lucide-react';
 import type {
   AudioRecordingLog,
   BehavioralExperiment,
   ConsentRecord,
+  DiaryEntry,
   PatternCardWithDetails,
   ReflectionEntry,
   SelfProfileSnapshot,
@@ -14,6 +15,7 @@ import {
   getAllExperiments,
   getAudioRecordings,
   getConsent,
+  getDiaryEntries,
   getLatestProfileSnapshot,
   getPatternCardsWithDetails,
   getReflectionEntries,
@@ -21,12 +23,13 @@ import {
 import { OnboardingFlow } from '@/components/OnboardingFlow';
 import { DashboardView } from '@/components/DashboardView';
 import { TalkSessionView } from '@/components/TalkSessionView';
+import { DiaryView } from '@/components/DiaryView';
 import { ObserveForm } from '@/components/ObserveForm';
 import { PatternCardsView } from '@/components/PatternCardsView';
 import { ExperimentsView } from '@/components/ExperimentsView';
 import { ProfileAndPrivacyView } from '@/components/ProfileAndPrivacyView';
 
-type TabKey = 'talk' | 'dashboard' | 'observe' | 'patterns' | 'experiments' | 'profile';
+type TabKey = 'talk' | 'diary' | 'dashboard' | 'observe' | 'patterns' | 'experiments' | 'profile';
 
 export default function HomePage() {
   const [ready, setReady] = useState(false);
@@ -37,17 +40,19 @@ export default function HomePage() {
   const [cards, setCards] = useState<PatternCardWithDetails[]>([]);
   const [experiments, setExperiments] = useState<BehavioralExperiment[]>([]);
   const [audioLogs, setAudioLogs] = useState<AudioRecordingLog[]>([]);
+  const [diaryEntries, setDiaryEntries] = useState<DiaryEntry[]>([]);
   const [latestProfile, setLatestProfile] = useState<SelfProfileSnapshot | undefined>(undefined);
   const [prefillExpCard, setPrefillExpCard] = useState<PatternCardWithDetails | null>(null);
 
   const loadAll = useCallback(async () => {
-    const [c, e, p, ex, prof, audios] = await Promise.all([
+    const [c, e, p, ex, prof, audios, diary] = await Promise.all([
       getConsent(),
       getReflectionEntries(),
       getPatternCardsWithDetails(),
       getAllExperiments(),
       getLatestProfileSnapshot(),
       getAudioRecordings(),
+      getDiaryEntries(),
     ]);
     setConsent(c);
     setEntries(e);
@@ -55,6 +60,7 @@ export default function HomePage() {
     setExperiments(ex);
     setLatestProfile(prof);
     setAudioLogs(audios);
+    setDiaryEntries(diary);
     setReady(true);
   }, []);
 
@@ -76,6 +82,7 @@ export default function HomePage() {
 
   const navItems: Array<{ key: TabKey; label: string; icon: React.ReactNode }> = [
     { key: 'talk', label: '1:1 Talk', icon: <MessageCircle className="h-4 w-4" /> },
+    { key: 'diary', label: 'Diary', icon: <BookOpen className="h-4 w-4" /> },
     { key: 'dashboard', label: 'Overview', icon: <Compass className="h-4 w-4" /> },
     { key: 'observe', label: 'Quick Log', icon: <Eye className="h-4 w-4" /> },
     { key: 'patterns', label: 'Patterns', icon: <Layers className="h-4 w-4" /> },
@@ -120,6 +127,14 @@ export default function HomePage() {
             aiOptIn={consent.aiReflectionOptIn}
             onSaved={loadAll}
             onGoToPatterns={() => setActiveTab('patterns')}
+          />
+        )}
+
+        {activeTab === 'diary' && (
+          <DiaryView
+            entries={diaryEntries}
+            aiOptIn={consent.aiReflectionOptIn}
+            onChanged={loadAll}
           />
         )}
 
