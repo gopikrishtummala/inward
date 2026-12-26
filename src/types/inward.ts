@@ -156,12 +156,17 @@ export type DiaryPromptTheme =
 export interface DiaryEntry {
   id: string;
   createdAt: string;
-  promptTheme: DiaryPromptTheme;
-  promptText: string;
+  entryDate?: string;
+  whatIDid?: string;
+  whatILearned?: string;
+  howIFeltNote?: string;
   feelings: string[];
   intensity: 1 | 2 | 3 | 4 | 5;
   bodyCue?: string;
-  content: string;
+  // Optional legacy / deeper reflection fields
+  promptTheme?: DiaryPromptTheme;
+  promptText?: string;
+  content?: string;
   followUpQuestion?: string;
   followUpAnswer?: string;
 }
